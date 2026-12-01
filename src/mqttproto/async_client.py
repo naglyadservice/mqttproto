@@ -323,13 +323,19 @@ class AsyncMQTTClient:
     ) -> bool | None:
         self._closed = True
 
-        if exc_val is None:
-            self._state_machine.disconnect()
-            operation = MQTTDisconnectOperation()
-            await self._run_operation(operation)
-            await self._stream.aclose()
-        else:
-            await self._stream.aclose()
+        try:
+            if exc_val is None:
+                self._state_machine.disconnect()
+                operation = MQTTDisconnectOperation()
+                await self._run_operation(operation)
+                await self._stream.aclose()
+            else:
+                await self._stream.aclose()
+        except BaseException as exc:
+            # Still close the task group. Otherwise its cancel scope outlives the host
+            # task and anyio re-delivers cancellation on every loop iteration forever.
+            await self._exit_stack.__aexit__(type(exc), exc, exc.__traceback__)
+            raise
 
         return await self._exit_stack.__aexit__(exc_type, exc_val, exc_tb)
 
